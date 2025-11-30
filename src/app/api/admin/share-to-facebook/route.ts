@@ -80,14 +80,14 @@ Every donation saves a life! Please share to help reach more donors.
 #BloodDonation #SaveLives #LifeDrop #Dhaka #Bangladesh`;
 
     // Create the post URL for linking
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.lifedrop.live';
     const postUrl = `${baseUrl}/requests/${requestId}`;
 
     // Prepare the webhook payload with website logo
     const payload: any = {
       message: postMessage,
       link: postUrl,
-      image: `https://www.lifedrop.live/logo.png`, // Website logo for consistent branding
+      image: `${baseUrl}/logo.png`, // Website logo for consistent branding
     };
 
     try {

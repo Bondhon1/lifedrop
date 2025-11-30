@@ -48,6 +48,7 @@ export type BloodRequestFeedItem = {
   viewerCanRespond?: boolean;
   viewerBlockedReason?: string | null;
   viewerResponseStatus?: "Pending" | "Accepted" | "Declined" | null;
+  isAdmin?: boolean;
 };
 
 type BadgeVariant = "default" | "secondary" | "success" | "warning";
@@ -93,9 +94,10 @@ const truncate = (value: string, limit: number) => {
 interface BloodRequestCardProps {
   request: BloodRequestFeedItem;
   showFullReason?: boolean;
+  isAdmin?: boolean;
 }
 
-export function BloodRequestCard({ request, showFullReason = false }: BloodRequestCardProps) {
+export function BloodRequestCard({ request, showFullReason = false, isAdmin = false }: BloodRequestCardProps) {
   const [isPending, startTransition] = useTransition();
   const [upvoteCount, setUpvoteCount] = useState(request.upvotes);
   const [hasUpvoted, setHasUpvoted] = useState(request.hasUpvoted);
@@ -277,6 +279,7 @@ export function BloodRequestCard({ request, showFullReason = false }: BloodReque
               isOwner={request.isOwner}
               status={request.status}
               amountNeeded={request.amountNeeded}
+              isAdmin={isAdmin}
             />
           </div>
         </div>

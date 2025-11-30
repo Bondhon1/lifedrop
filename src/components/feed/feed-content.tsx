@@ -34,9 +34,10 @@ type FeedContentProps = {
   initialCursor: number | null;
   activeFilters: FeedFilters;
   activeBadges: ActiveBadge[];
+  isAdmin?: boolean;
 };
 
-export function FeedContent({ initialItems, initialCursor, activeFilters, activeBadges }: FeedContentProps) {
+export function FeedContent({ initialItems, initialCursor, activeFilters, activeBadges, isAdmin = false }: FeedContentProps) {
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   return (
@@ -153,7 +154,7 @@ export function FeedContent({ initialItems, initialCursor, activeFilters, active
           )}
 
           <section className="grid gap-5">
-            <InfiniteFeed initialItems={initialItems} initialCursor={initialCursor} filters={activeFilters} />
+            <InfiniteFeed initialItems={initialItems} initialCursor={initialCursor} filters={activeFilters} isAdmin={isAdmin} />
           </section>
 
           <ScrollToTop />

@@ -64,5 +64,5 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
     activeBadges.push({ key: "urgency", label: `Status: ${activeFilters.urgency}` });
   }
 
-  return <FeedContent initialItems={initialItems} initialCursor={nextCursor} activeFilters={activeFilters} activeBadges={activeBadges} />;
+  return <FeedContent initialItems={initialItems} initialCursor={nextCursor} activeFilters={activeFilters} activeBadges={activeBadges} isAdmin={sessionUser.isAdmin} />;
 }

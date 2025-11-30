@@ -47,7 +47,7 @@ const baseLinks = [
   { href: "/profile", label: "Profile", icon: User, roles: ["USER", "ADMIN"] as const },
 ];
 
-const adminSidebarExcludedLinks = new Set(["/feed", "/requests", "/donors", "/friends", "/chat", "/notifications", "/profile"]);
+const adminSidebarExcludedLinks = new Set(["/donors", , "/requests", "/friends", "/chat", "/notifications", "/profile"]);
 
 const adminLinks = [
   { href: "/admin/overview", label: "Admin Console", icon: ShieldCheck, roles: ["ADMIN"] },

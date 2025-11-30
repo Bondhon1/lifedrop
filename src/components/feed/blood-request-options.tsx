@@ -25,7 +25,9 @@ import {
   Trash2, 
   CheckCircle, 
   UserPlus, 
-  Flag 
+  Flag,
+  Mail,
+  Facebook
 } from "lucide-react";
 import { deleteBloodRequest, markDonorFound } from "@/server/actions/blood-request";
 
@@ -34,9 +36,10 @@ interface BloodRequestOptionsProps {
   isOwner: boolean;
   status: string;
   amountNeeded: number;
+  isAdmin?: boolean;
 }
 
-export function BloodRequestOptions({ requestId, isOwner, status, amountNeeded }: BloodRequestOptionsProps) {
+export function BloodRequestOptions({ requestId, isOwner, status, amountNeeded, isAdmin = false }: BloodRequestOptionsProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -104,8 +107,8 @@ export function BloodRequestOptions({ requestId, isOwner, status, amountNeeded }
   };
 
   const handleSubmitReport = () => {
-    if (!reportReason.trim() || reportReason.trim().length < 10) {
-      toast.error("Please provide a reason (at least 10 characters)");
+    if (reportReason.trim().length < 10) {
+      toast.error("Report reason must be at least 10 characters");
       return;
     }
 
@@ -121,7 +124,7 @@ export function BloodRequestOptions({ requestId, isOwner, status, amountNeeded }
         });
 
         if (response.ok) {
-          toast.success("Report submitted. Admins will review it.");
+          toast.success("Report submitted successfully");
           setShowReportDialog(false);
           setReportReason("");
         } else {
@@ -130,7 +133,51 @@ export function BloodRequestOptions({ requestId, isOwner, status, amountNeeded }
         }
       } catch (error) {
         toast.error("An error occurred while submitting the report");
-        console.error("Report error:", error);
+        console.error("Submit report error:", error);
+      }
+    });
+  };
+
+  const handleSendEmailToNearbyDonors = () => {
+    startTransition(async () => {
+      try {
+        const response = await fetch("/api/admin/send-email-nearby-donors", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId }),
+        });
+
+        if (response.ok) {
+          toast.success("Emails sent to nearby donors successfully");
+        } else {
+          const data = await response.json();
+          toast.error(data.error || "Failed to send emails");
+        }
+      } catch (error) {
+        toast.error("An error occurred while sending emails");
+        console.error("Send email error:", error);
+      }
+    });
+  };
+
+  const handleShareToFacebook = () => {
+    startTransition(async () => {
+      try {
+        const response = await fetch("/api/admin/share-to-facebook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId }),
+        });
+
+        if (response.ok) {
+          toast.success("Shared to Facebook successfully");
+        } else {
+          const data = await response.json();
+          toast.error(data.error || "Failed to share to Facebook");
+        }
+      } catch (error) {
+        toast.error("An error occurred while sharing to Facebook");
+        console.error("Share to Facebook error:", error);
       }
     });
   };
@@ -186,6 +233,19 @@ export function BloodRequestOptions({ requestId, isOwner, status, amountNeeded }
               >
                 <Flag className="mr-2 h-4 w-4" />
                 Report to admin
+              </DropdownMenuItem>
+            </>
+          )}
+          {isAdmin && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleSendEmailToNearbyDonors} className="cursor-pointer">
+                <Mail className="mr-2 h-4 w-4" />
+                Email nearby donors
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleShareToFacebook} className="cursor-pointer">
+                <Facebook className="mr-2 h-4 w-4" />
+                Share to Facebook
               </DropdownMenuItem>
             </>
           )}

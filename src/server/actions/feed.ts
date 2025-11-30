@@ -332,9 +332,11 @@ export async function getFeedItems(filters: FeedFilters, cursor?: number) {
     return { items: [], hasMore: false, nextCursor: null, newItemsCount: 0 };
   }
 
-  const userId = Number(user.id);
+  // Handle admin users differently - they don't have user profiles
+  const isAdmin = user.role === "ADMIN" || user.isAdmin;
+  const userId = isAdmin ? null : Number(user.id);
 
-  const profile = await prisma.user.findUnique({
+  const profile = userId ? await prisma.user.findUnique({
     where: { id: userId },
     select: {
       bloodGroup: true,
@@ -369,7 +371,7 @@ export async function getFeedItems(filters: FeedFilters, cursor?: number) {
         },
       },
     },
-  });
+  }) : null;
 
   const viewer = getUserContext(profile);
   const now = new Date();
@@ -386,14 +388,14 @@ export async function getFeedItems(filters: FeedFilters, cursor?: number) {
     where: whereClause,
     include: {
       ...bloodRequestInclude,
-      upvotes: {
+      upvotes: userId ? {
         where: { userId },
         select: { id: true },
-      },
-      donorResponses: {
+      } : { where: { id: -1 }, select: { id: true } }, // Empty result for admins
+      donorResponses: userId ? {
         where: { donorId: userId },
         select: { status: true },
-      },
+      } : { where: { id: -1 }, select: { status: true } }, // Empty result for admins
     },
     orderBy: { createdAt: "desc" },
     take: PAGE_SIZE + 1,
@@ -454,13 +456,13 @@ export async function getFeedItems(filters: FeedFilters, cursor?: number) {
       name: request.user.name,
       bloodGroup: request.user.bloodGroup,
     },
-    hasUpvoted: request.upvotes.length > 0,
+    hasUpvoted: !isAdmin && request.upvotes.length > 0,
     hasResponded: request.donorResponses.length > 0,
-    isOwner: request.userId === userId,
+    isOwner: !isAdmin && request.userId === userId,
     viewerIsApprovedDonor: isApprovedDonor,
-    viewerCanRespond: isApprovedDonor && request.userId !== userId && request.donorResponses.length === 0,
+    viewerCanRespond: !isAdmin && isApprovedDonor && request.userId !== userId && request.donorResponses.length === 0,
     viewerBlockedReason: null,
-    viewerResponseStatus: (request.donorResponses[0]?.status as "Pending" | "Accepted" | "Declined") ?? null,
+    viewerResponseStatus: !isAdmin ? (request.donorResponses[0]?.status as "Pending" | "Accepted" | "Declined") ?? null : null,
   }));
 
   const nextCursor = hasMore ? itemsToProcess[itemsToProcess.length - 1]?.id : null;
@@ -481,9 +483,11 @@ export async function getNewFeedItems(filters: FeedFilters, sinceId: number) {
     return { items: [] };
   }
 
-  const userId = Number(user.id);
+  // Handle admin users differently - they don't have user profiles
+  const isAdmin = user.role === "ADMIN" || user.isAdmin;
+  const userId = isAdmin ? null : Number(user.id);
 
-  const profile = await prisma.user.findUnique({
+  const profile = userId ? await prisma.user.findUnique({
     where: { id: userId },
     select: {
       bloodGroup: true,
@@ -518,7 +522,7 @@ export async function getNewFeedItems(filters: FeedFilters, sinceId: number) {
         },
       },
     },
-  });
+  }) : null;
 
   const viewer = getUserContext(profile);
   const now = new Date();
@@ -536,14 +540,14 @@ export async function getNewFeedItems(filters: FeedFilters, sinceId: number) {
     where: whereClause,
     include: {
       ...bloodRequestInclude,
-      upvotes: {
+      upvotes: userId ? {
         where: { userId },
         select: { id: true },
-      },
-      donorResponses: {
+      } : { where: { id: -1 }, select: { id: true } }, // Empty result for admins
+      donorResponses: userId ? {
         where: { donorId: userId },
         select: { status: true },
-      },
+      } : { where: { id: -1 }, select: { status: true } }, // Empty result for admins
     },
     orderBy: { createdAt: "desc" },
   });
@@ -587,12 +591,12 @@ export async function getNewFeedItems(filters: FeedFilters, sinceId: number) {
       bloodGroup: request.user.bloodGroup,
     },
     hasUpvoted: request.upvotes.length > 0,
-    hasResponded: request.donorResponses.length > 0,
-    isOwner: request.userId === userId,
+    hasResponded: !isAdmin && request.donorResponses.length > 0,
+    isOwner: !isAdmin && request.userId === userId,
     viewerIsApprovedDonor: isApprovedDonor,
-    viewerCanRespond: isApprovedDonor && request.userId !== userId && request.donorResponses.length === 0,
+    viewerCanRespond: !isAdmin && isApprovedDonor && request.userId !== userId && request.donorResponses.length === 0,
     viewerBlockedReason: null,
-    viewerResponseStatus: (request.donorResponses[0]?.status as "Pending" | "Accepted" | "Declined") ?? null,
+    viewerResponseStatus: !isAdmin ? (request.donorResponses[0]?.status as "Pending" | "Accepted" | "Declined") ?? null : null,
   }));
 
   return { items };

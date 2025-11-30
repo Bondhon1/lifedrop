@@ -10,9 +10,10 @@ type InfiniteFeedProps = {
   initialItems: FeedItem[];
   initialCursor: number | null;
   filters: FeedFilters;
+  isAdmin?: boolean;
 };
 
-export function InfiniteFeed({ initialItems, initialCursor, filters }: InfiniteFeedProps) {
+export function InfiniteFeed({ initialItems, initialCursor, filters, isAdmin = false }: InfiniteFeedProps) {
   const [items, setItems] = useState<FeedItem[]>(initialItems);
   const [cursor, setCursor] = useState<number | null>(initialCursor);
   const [hasMore, setHasMore] = useState(!!initialCursor);
@@ -151,7 +152,7 @@ export function InfiniteFeed({ initialItems, initialCursor, filters }: InfiniteF
       ) : (
         <>
           {items.map((item) => (
-            <BloodRequestCard key={item.id} request={item} />
+            <BloodRequestCard key={item.id} request={item} isAdmin={isAdmin} />
           ))}
         </>
       )}

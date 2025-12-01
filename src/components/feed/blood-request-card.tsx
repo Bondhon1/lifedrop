@@ -288,10 +288,18 @@ export function BloodRequestCard({ request, showFullReason = false, isAdmin = fa
             <Droplet className="h-4 w-4 text-(--color-text-danger)" />
             {request.bloodGroup}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-(--color-border-primary) bg-surface-primary-soft px-3 py-1">
-            <Heart className="h-4 w-4 text-(--color-text-danger)" />
-            {donorsAssigned}/{request.amountNeeded} donors pledged
-          </span>
+          <div className="relative h-6 w-28 overflow-hidden rounded-full border border-(--color-border-primary) bg-surface-primary-soft sm:w-36">
+            <div
+              className="absolute inset-y-0 left-0 rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.min((donorsAssigned / request.amountNeeded) * 100, 100)}%`,
+                background: "var(--gradient-primary)",
+              }}
+            />
+            <span className="relative z-10 flex h-full w-full items-center justify-center text-xs font-semibold text-(--color-text-inverse) drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)] dark:text-(--color-text-primary)">
+              {donorsAssigned}/{request.amountNeeded} donors found
+            </span>
+          </div>
           <Link
             href={`/requests/${request.id}#comments`}
             className="inline-flex items-center gap-1 rounded-full border border-transparent bg-surface-primary-soft px-3 py-1 text-secondary transition hover:border-(--color-border-primary) hover:text-primary"
@@ -332,13 +340,24 @@ export function BloodRequestCard({ request, showFullReason = false, isAdmin = fa
 
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            variant={hasUpvoted ? "secondary" : "primary"}
+            variant="secondary"
             size="sm"
             onClick={handleToggleUpvote}
             disabled={isPending}
-            className="min-w-32 gap-2"
+            className={`min-w-32 gap-2 border transition-colors ${
+              hasUpvoted
+                ? "border-(--color-border-primary) bg-surface-primary-soft text-(--color-text-danger) hover:bg-surface-primary-strong"
+                : "border-transparent bg-gradient-primary text-white shadow-soft hover:opacity-90"
+            }`}
           >
-            <Heart className="h-4 w-4" /> {upvoteCount} supports
+            <Heart
+              className={`h-4 w-4 ${
+                hasUpvoted
+                  ? "text-(--color-text-danger) fill-(--color-text-danger)"
+                  : "text-white fill-white"
+              }`}
+            />
+            {upvoteCount} supports
           </Button>
 
           {renderRespondAction()}

@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { PublicNavbar } from "@/components/layout/public-navbar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CookieConsentWrapper } from "@/components/ui/cookie-consent-wrapper";
 import {
   ArrowRight,
   Droplet,
@@ -557,6 +558,8 @@ export default function Home() {
         </div>
       </footer>
       </main>
+
+      <CookieConsentWrapper />
     </>
   );
 }

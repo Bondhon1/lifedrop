@@ -151,6 +151,7 @@ export const authOptions: AuthOptions = {
   adapter: enhancedAdapter,
   session: {
     strategy: "jwt",
+    maxAge: 24 * 60 * 60, // 24 hours in seconds
   },
   pages: {
     signIn: "/login",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, FormProvider } from "react-hook-form";
@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { LocationPicker } from "@/components/requests/location-picker";
+import { LocationPicker, type HospitalSearchResult, formatHospitalDisplay } from "@/components/requests/location-picker";
 
 const tomorrow = (() => {
   const date = new Date();
@@ -35,6 +35,14 @@ export default function NewBloodRequestPage() {
   const [isPending, startTransition] = useTransition();
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedImages, setSelectedImages] = useState<string[]>([]);
+  const hospitalSearchAbortRef = useRef<AbortController | null>(null);
+  const [hospitalSearchResults, setHospitalSearchResults] = useState<HospitalSearchResult[]>([]);
+  const [isHospitalSearching, setIsHospitalSearching] = useState(false);
+  const [hospitalSearchError, setHospitalSearchError] = useState<string | null>(null);
+  const [showHospitalDropdown, setShowHospitalDropdown] = useState(false);
+  const [pendingSelection, setPendingSelection] = useState<HospitalSearchResult | null>(null);
+  const [locationLocked, setLocationLocked] = useState(false);
+  const [lockedHospitalName, setLockedHospitalName] = useState<string>("");
 
   const form = useForm<BloodRequestFormInput>({
     resolver: zodResolver(bloodRequestFormSchema),
@@ -57,6 +65,118 @@ export default function NewBloodRequestPage() {
       addressLabel: "",
     },
   });
+  const hospitalNameValue = form.watch("hospitalName");
+
+  useEffect(() => {
+    const normalized = (hospitalNameValue ?? "").trim();
+
+    if (locationLocked && lockedHospitalName && normalized === lockedHospitalName) {
+      hospitalSearchAbortRef.current?.abort();
+      setShowHospitalDropdown(false);
+      setHospitalSearchResults([]);
+      setHospitalSearchError(null);
+      setIsHospitalSearching(false);
+      return;
+    }
+
+    if (locationLocked && lockedHospitalName && normalized !== lockedHospitalName) {
+      setLocationLocked(false);
+      setLockedHospitalName("");
+    }
+
+    if (normalized.length < 3) {
+      hospitalSearchAbortRef.current?.abort();
+      setHospitalSearchResults([]);
+      setShowHospitalDropdown(false);
+      setHospitalSearchError(null);
+      setIsHospitalSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    hospitalSearchAbortRef.current?.abort();
+    hospitalSearchAbortRef.current = controller;
+
+    const debounce = window.setTimeout(async () => {
+      setIsHospitalSearching(true);
+      setHospitalSearchError(null);
+      try {
+        const url = new URL("https://nominatim.openstreetmap.org/search");
+        url.searchParams.set("q", `${normalized} hospital`);
+        url.searchParams.set("format", "jsonv2");
+        url.searchParams.set("limit", "6");
+        url.searchParams.set("addressdetails", "1");
+        url.searchParams.set("countrycodes", "bd");
+
+        const response = await fetch(url.toString(), {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "LifeDrop/1.0 (blooddonationts)",
+          },
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error("Unable to find locations for that hospital name");
+        }
+
+        const payload: Array<{
+          place_id: number | string;
+          display_name: string;
+          lat: string;
+          lon: string;
+          address?: Record<string, string>;
+        }> = await response.json();
+
+        const mappedResults = payload
+          .map<HospitalSearchResult>((entry) => {
+            const lat = Number(entry.lat);
+            const lng = Number(entry.lon);
+            const rawName =
+              entry.address?.hospital ??
+              entry.address?.clinic ??
+              entry.address?.medical ??
+              entry.address?.doctors ??
+              entry.display_name;
+            const primaryFromLabel = entry.display_name.split(",")[0]?.trim() ?? "Unnamed hospital";
+            const finalName = rawName && rawName.trim().length > 0 ? rawName.trim() : primaryFromLabel;
+            const districtCandidate =
+              entry.address?.district ??
+              entry.address?.county ??
+              entry.address?.state_district ??
+              entry.address?.state ??
+              entry.address?.city ??
+              entry.address?.town;
+            return {
+              id: String(entry.place_id),
+              name: finalName,
+              district: districtCandidate ? districtCandidate.trim() : undefined,
+              lat,
+              lng,
+            };
+          })
+          .filter((entry) => Number.isFinite(entry.lat) && Number.isFinite(entry.lng));
+
+        setHospitalSearchResults(mappedResults);
+        setShowHospitalDropdown(true);
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setHospitalSearchError(error instanceof Error ? error.message : "Hospital search failed");
+        setShowHospitalDropdown(true);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsHospitalSearching(false);
+        }
+      }
+    }, 450);
+
+    return () => {
+      clearTimeout(debounce);
+      controller.abort();
+    };
+  }, [hospitalNameValue, locationLocked, lockedHospitalName]);
 
   const onSubmit = (values: BloodRequestFormInput) => {
     const parsed = bloodRequestFormSchema.parse(values);
@@ -125,6 +245,60 @@ export default function NewBloodRequestPage() {
     setSelectedImages(limited.map((file) => file.name));
   };
 
+  const handleHospitalResultClick = (result: HospitalSearchResult) => {
+    form.setValue("hospitalName", result.name, {
+      shouldDirty: true,
+      shouldTouch: true,
+      shouldValidate: true,
+    });
+    setPendingSelection(result);
+    setShowHospitalDropdown(false);
+  };
+
+  const clearHospitalField = () => {
+    hospitalSearchAbortRef.current?.abort();
+    form.setValue("hospitalName", "", {
+      shouldDirty: true,
+      shouldTouch: true,
+      shouldValidate: true,
+    });
+    form.setValue("location", "", {
+      shouldDirty: true,
+      shouldTouch: true,
+      shouldValidate: true,
+    });
+    form.setValue("latitude", "", {
+      shouldDirty: true,
+      shouldTouch: true,
+      shouldValidate: true,
+    });
+    form.setValue("longitude", "", {
+      shouldDirty: true,
+      shouldTouch: true,
+      shouldValidate: true,
+    });
+    form.setValue("divisionId", "", { shouldDirty: true, shouldValidate: false });
+    form.setValue("districtId", "", { shouldDirty: true, shouldValidate: false });
+    form.setValue("upazilaId", "", { shouldDirty: true, shouldValidate: false });
+    form.setValue("addressLabel", "", { shouldDirty: true, shouldValidate: false });
+    setHospitalSearchResults([]);
+    setHospitalSearchError(null);
+    setShowHospitalDropdown(false);
+    setIsHospitalSearching(false);
+    setPendingSelection(null);
+    setLocationLocked(false);
+    setLockedHospitalName("");
+  };
+
+  const handleLocationPicked = () => {
+    setShowHospitalDropdown(false);
+    setHospitalSearchResults([]);
+    setHospitalSearchError(null);
+    setIsHospitalSearching(false);
+    setLocationLocked(true);
+    setLockedHospitalName((hospitalNameValue ?? "").trim());
+  };
+
   return (
     <div className="mx-auto w-full max-w-4xl">
       <Card className="border border-soft bg-surface-card shadow-soft">
@@ -188,7 +362,55 @@ export default function NewBloodRequestPage() {
 
                 <FormItem>
                   <FormLabel htmlFor="hospitalName">Hospital or clinic</FormLabel>
-                  <Input id="hospitalName" placeholder="City Hospital" {...form.register("hospitalName")} />
+                  <div className="relative">
+                    <Input
+                      id="hospitalName"
+                      placeholder="City Hospital"
+                      autoComplete="off"
+                      className="pr-20"
+                      {...form.register("hospitalName")}
+                      onFocus={() => {
+                        if (hospitalSearchResults.length > 0) {
+                          setShowHospitalDropdown(true);
+                        }
+                      }}
+                    />
+                    {hospitalNameValue?.trim() ? (
+                      <button
+                        type="button"
+                        onClick={clearHospitalField}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full border border-soft/80 px-3 py-1 text-xs font-semibold text-secondary transition hover:bg-surface-primary-soft"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                    {showHospitalDropdown ? (
+                      <div className="absolute left-0 right-0 z-20 mt-2 rounded-xl border border-soft bg-white/95 shadow-2xl shadow-rose-500/15 backdrop-blur-sm dark:border-soft/40 dark:bg-slate-900/95">
+                        <div className="max-h-72 overflow-y-auto overscroll-contain p-2 text-sm">
+                          {isHospitalSearching ? (
+                            <p className="px-2 py-1 text-xs text-secondary">Searching nearby hospitals…</p>
+                          ) : null}
+                          {hospitalSearchError ? (
+                            <p className="px-2 py-1 text-xs text-danger">{hospitalSearchError}</p>
+                          ) : null}
+                          {hospitalSearchResults.map((result) => (
+                            <button
+                              type="button"
+                              key={result.id}
+                              onClick={() => handleHospitalResultClick(result)}
+                              className="flex w-full flex-col rounded-md px-3 py-2 text-left hover:bg-surface-primary-soft"
+                            >
+                              <span className="font-semibold text-primary">{formatHospitalDisplay(result)}</span>
+                            </button>
+                          ))}
+                          {!isHospitalSearching && !hospitalSearchError && hospitalSearchResults.length === 0 ? (
+                            <p className="px-2 py-1 text-xs text-secondary">No hospitals matched this name yet.</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-secondary">Select a hospital from the dropdown or tap the map pins below.</p>
                   <FormMessage>{form.formState.errors.hospitalName?.message}</FormMessage>
                 </FormItem>
               </div>
@@ -225,7 +447,13 @@ export default function NewBloodRequestPage() {
                   <span className="text-xs font-medium uppercase tracking-widest text-rose-200/80">Powered by OpenStreetMap</span>
                 </FormLabel>
                 <div className="grid gap-3">
-                  <LocationPicker onError={(message: string) => toast.error(message)} />
+                  <LocationPicker
+                    searchResults={hospitalSearchResults}
+                    pendingSelection={pendingSelection}
+                    onPendingSelectionHandled={() => setPendingSelection(null)}
+                    onLocationPicked={handleLocationPicked}
+                    onError={(message: string) => toast.error(message)}
+                  />
                   <input type="hidden" {...form.register("latitude")} />
                   <input type="hidden" {...form.register("longitude")} />
                   <input type="hidden" {...form.register("divisionId")} />

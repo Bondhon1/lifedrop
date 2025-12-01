@@ -4,12 +4,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import "leaflet/dist/leaflet.css";
 
-import type { Icon, LeafletMouseEvent, Map as LeafletMap, Marker } from "leaflet";
+import type { DivIcon, LeafletMouseEvent, Map as LeafletMap, Marker } from "leaflet";
 
 import type { BloodRequestFormInput } from "@/lib/validators/blood-request";
 
+export type HospitalSearchResult = {
+  id: string;
+  name: string;
+  district?: string;
+  lat: number;
+  lng: number;
+};
+
+export function formatHospitalDisplay(result: Pick<HospitalSearchResult, "name" | "district">) {
+  const trimmedName = result.name.trim();
+  const name = trimmedName.length ? trimmedName : "Unnamed hospital";
+  const trimmedDistrict = result.district?.trim() ?? "";
+  const district = trimmedDistrict.length ? trimmedDistrict : "Unknown District";
+  return `${name} - ${district}, Bangladesh`;
+}
+
 type LocationPickerProps = {
   onError?: (message: string) => void;
+  searchResults?: HospitalSearchResult[];
+  pendingSelection?: HospitalSearchResult | null;
+  onPendingSelectionHandled?: () => void;
+  onLocationPicked?: () => void;
 };
 
 type ResolveLocationResponse = {
@@ -21,12 +41,21 @@ type ResolveLocationResponse = {
 const DEFAULT_CENTER: [number, number] = [23.8103, 90.4125];
 const DEFAULT_ZOOM = 12;
 
-export function LocationPicker({ onError }: LocationPickerProps) {
+export function LocationPicker({
+  onError,
+  searchResults = [],
+  pendingSelection,
+  onPendingSelectionHandled,
+  onLocationPicked,
+}: LocationPickerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<LeafletMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
-  const iconRef = useRef<Icon | null>(null);
+  const iconRef = useRef<DivIcon | null>(null);
   const leafletRef = useRef<typeof import("leaflet") | null>(null);
+  const searchMarkersRef = useRef<Marker[]>([]);
+  const searchMarkerIconRef = useRef<DivIcon | null>(null);
+  const lastCoordsRef = useRef<[number, number] | null>(null);
   const { setValue, watch } = useFormContext<BloodRequestFormInput>();
   const addressLabel = watch("addressLabel");
 
@@ -36,29 +65,30 @@ export function LocationPicker({ onError }: LocationPickerProps) {
   const ensureMarker = useCallback(
     (coords: [number, number]) => {
       const L = leafletRef.current;
-      if (!L || !mapInstanceRef.current) {
+      const map = mapInstanceRef.current;
+      if (!L || !map) {
         return;
       }
 
       if (!markerRef.current) {
-        markerRef.current = L.marker(coords, { icon: iconRef.current ?? undefined }).addTo(mapInstanceRef.current);
+        markerRef.current = L.marker(coords, { icon: iconRef.current ?? undefined }).addTo(map);
       } else {
         try {
           markerRef.current.setLatLng(coords);
         } catch (error) {
           markerRef.current.remove();
-          markerRef.current = L.marker(coords, { icon: iconRef.current ?? undefined }).addTo(mapInstanceRef.current);
+          markerRef.current = L.marker(coords, { icon: iconRef.current ?? undefined }).addTo(map);
         }
         if (!markerRef.current.getElement()) {
           markerRef.current.remove();
-          markerRef.current = L.marker(coords, { icon: iconRef.current ?? undefined }).addTo(mapInstanceRef.current);
+          markerRef.current = L.marker(coords, { icon: iconRef.current ?? undefined }).addTo(map);
         }
       }
 
       try {
-        mapInstanceRef.current.flyTo(coords, Math.max(mapInstanceRef.current.getZoom(), 14), { duration: 0.35 });
+        map.flyTo(coords, Math.max(map.getZoom(), 14), { duration: 0.35 });
       } catch (error) {
-        // Ignore flyTo issues if the map is mid-teardown; marker already placed.
+        // Map may be mid-teardown; ignore.
       }
     },
     [],
@@ -137,7 +167,9 @@ export function LocationPicker({ onError }: LocationPickerProps) {
         shouldValidate: true,
       });
 
+      lastCoordsRef.current = [lat, lng];
       ensureMarker([lat, lng]);
+      onLocationPicked?.();
       assignResolvedLocation({ divisionId: null, districtId: null, upazilaId: null });
 
       setIsResolving(true);
@@ -250,7 +282,7 @@ export function LocationPicker({ onError }: LocationPickerProps) {
         setIsResolving(false);
       }
     },
-    [assignResolvedLocation, ensureMarker, onError, resolveAdministrativeArea, setValue],
+    [assignResolvedLocation, ensureMarker, onError, onLocationPicked, resolveAdministrativeArea, setValue],
   );
 
   useEffect(() => {
@@ -263,11 +295,24 @@ export function LocationPicker({ onError }: LocationPickerProps) {
       }
 
       leafletRef.current = L;
-      iconRef.current = L.icon({
-        iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-        iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-        shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
-        iconAnchor: [12, 41],
+      const buildPinSvg = (outer: string, inner: string) => `
+        <svg width="38" height="54" viewBox="0 0 38 54" xmlns="http://www.w3.org/2000/svg" style="display:block">
+          <path d="M19 0C8.506 0 0 8.506 0 19c0 14.25 19 35 19 35s19-20.75 19-35C38 8.506 29.494 0 19 0z" fill="${outer}" stroke="rgba(0,0,0,0.08)" stroke-width="1"/>
+          <circle cx="19" cy="18" r="6" fill="${inner}" />
+        </svg>`;
+
+      iconRef.current = L.divIcon({
+        className: "lifedrop-selected-pin",
+        html: buildPinSvg("#fb7185", "#fff"),
+        iconSize: [38, 54],
+        iconAnchor: [19, 52],
+      });
+
+      searchMarkerIconRef.current = L.divIcon({
+        className: "lifedrop-search-pin",
+        html: buildPinSvg("#fcd5ce", "#fb7185"),
+        iconSize: [34, 48],
+        iconAnchor: [17, 46],
       });
 
       const map = L.map(containerRef.current, {
@@ -288,6 +333,9 @@ export function LocationPicker({ onError }: LocationPickerProps) {
       });
 
       setIsMapReady(true);
+      if (lastCoordsRef.current) {
+        ensureMarker(lastCoordsRef.current);
+      }
     }
 
     initialiseMap().catch((error) => {
@@ -299,12 +347,21 @@ export function LocationPicker({ onError }: LocationPickerProps) {
 
     return () => {
       isMounted = false;
-      mapInstanceRef.current?.off();
-      mapInstanceRef.current?.remove();
+      const map = mapInstanceRef.current;
+      map?.off();
+      map?.remove();
       mapInstanceRef.current = null;
       markerRef.current = null;
+
+      if (map) {
+        searchMarkersRef.current.forEach((marker) => {
+          marker.off("click");
+          map.removeLayer(marker);
+        });
+      }
+      searchMarkersRef.current = [];
     };
-  }, [handleSelection, onError]);
+  }, [ensureMarker, handleSelection, onError]);
 
   const useCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -325,29 +382,102 @@ export function LocationPicker({ onError }: LocationPickerProps) {
     );
   }, [handleSelection, onError]);
 
+  const handleSearchMarkerClick = useCallback(
+    (result: HospitalSearchResult) => {
+      if (!Number.isFinite(result.lat) || !Number.isFinite(result.lng)) {
+        return;
+      }
+
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.flyTo([result.lat, result.lng], 16, { duration: 0.35 });
+      }
+
+      handleSelection(result.lat, result.lng);
+    },
+    [handleSelection],
+  );
+
+  useEffect(() => {
+    const L = leafletRef.current;
+    const map = mapInstanceRef.current;
+    if (!L || !map) {
+      return;
+    }
+
+    searchMarkersRef.current.forEach((marker) => {
+      marker.off("click");
+      map.removeLayer(marker);
+    });
+    searchMarkersRef.current = [];
+
+    if (searchResults.length === 0) {
+      return;
+    }
+
+    searchResults.forEach((result) => {
+      if (!Number.isFinite(result.lat) || !Number.isFinite(result.lng)) {
+        return;
+      }
+
+      const tooltipText = formatHospitalDisplay(result);
+      const marker = L.marker([result.lat, result.lng], {
+        icon: searchMarkerIconRef.current ?? undefined,
+        zIndexOffset: 30,
+      })
+        .addTo(map)
+        .bindTooltip(tooltipText, { direction: "top" });
+
+      marker.on("click", () => handleSearchMarkerClick(result));
+      searchMarkersRef.current.push(marker);
+    });
+  }, [handleSearchMarkerClick, isMapReady, searchResults]);
+
+  useEffect(() => {
+    if (!pendingSelection) {
+      return;
+    }
+
+    if (!Number.isFinite(pendingSelection.lat) || !Number.isFinite(pendingSelection.lng)) {
+      onPendingSelectionHandled?.();
+      return;
+    }
+
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo([pendingSelection.lat, pendingSelection.lng], 16, { duration: 0.35 });
+    }
+
+    handleSelection(pendingSelection.lat, pendingSelection.lng);
+    onPendingSelectionHandled?.();
+  }, [handleSelection, onPendingSelectionHandled, pendingSelection]);
+
   return (
     <div className="space-y-3">
       <div className="relative h-72 w-full overflow-hidden rounded-md border border-rose-500/40 bg-white dark:bg-rose-950/40">
         <div ref={containerRef} className="absolute inset-0" />
         {!isMapReady ? (
-          <div className="flex h-full w-full items-center justify-center text-sm" style={{ color: '#1f2937' }}>
+          <div className="flex h-full w-full items-center justify-center text-sm" style={{ color: "#1f2937" }}>
             Loading map…
           </div>
         ) : null}
       </div>
       <div className="flex flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-        <p className="font-medium" style={{ color: 'var(--color-text-primary)' }}>
-          {addressLabel ? `Selected location: ${addressLabel}` : "Tap anywhere on the map to set the hospital location."}
+        <p className="font-medium" style={{ color: "var(--color-text-primary)" }}>
+          {addressLabel
+            ? `Selected location: ${addressLabel}`
+            : "Tap any hospital marker or anywhere on the map to set the location."}
         </p>
         <button
           type="button"
           onClick={useCurrentLocation}
-          className="self-start rounded-md border border-rose-600 bg-white dark:bg-rose-950/40 px-3 py-1.5 font-medium transition hover:bg-rose-50 dark:hover:bg-rose-500/10"
-          style={{ color: 'var(--color-text-primary)' }}
+          className="self-start rounded-md border border-rose-600 bg-white px-3 py-1.5 font-medium transition hover:bg-rose-50 dark:bg-rose-950/40 dark:hover:bg-rose-500/10"
+          style={{ color: "var(--color-text-primary)" }}
           disabled={isResolving}
         >
           {isResolving ? "Locating…" : "Use current location"}
         </button>
+      </div>
+      <div className="rounded-md border border-dashed border-rose-500/40 bg-white/40 p-3 text-[11px] text-secondary dark:bg-rose-950/30">
+        Search beneath the hospital input to drop highlighted pins, or tap anywhere on the map for a custom spot.
       </div>
     </div>
   );

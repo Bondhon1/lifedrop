@@ -42,6 +42,7 @@ export type CommentViewModel = {
     name: string | null;
     bloodGroup: string | null;
   };
+  requestOwnerId: number;
 };
 
 export async function createComment(formData: FormData): Promise<ActionState<CommentViewModel>> {
@@ -120,6 +121,7 @@ export async function createComment(formData: FormData): Promise<ActionState<Com
         name: comment.user.name,
         bloodGroup: comment.user.bloodGroup,
       },
+      requestOwnerId: request.userId,
     });
   } catch (error) {
     console.error("createComment:error", error);
@@ -189,5 +191,145 @@ export async function toggleCommentLike(commentId: number): Promise<ActionState<
   } catch (error) {
     console.error("toggleCommentLike:error", error);
     return failure("We could not update the reaction right now.");
+  }
+}
+
+export async function updateComment(formData: FormData): Promise<ActionState<CommentViewModel>> {
+  const authResult = await ensureAuthenticatedUser();
+  if (!authResult.userId) {
+    return failure("You need to be signed in to edit a comment.");
+  }
+
+  const commentId = Number(formData.get("commentId"));
+  const text = formData.get("text");
+
+  if (!Number.isInteger(commentId) || typeof text !== "string" || text.trim().length === 0) {
+    return failure("Invalid comment data.");
+  }
+
+  const comment = await prisma.comment.findUnique({
+    where: { id: commentId },
+    select: {
+      id: true,
+      userId: true,
+      bloodRequestId: true,
+    },
+  });
+
+  if (!comment) {
+    return failure("Comment not found.");
+  }
+
+  if (comment.userId !== authResult.userId) {
+    return failure("You can only edit your own comments.");
+  }
+
+  try {
+    const updated = await prisma.comment.update({
+      where: { id: commentId },
+      data: { text: text.trim() },
+      select: {
+        id: true,
+        text: true,
+        createdAt: true,
+        bloodRequestId: true,
+        user: {
+          select: {
+            id: true,
+            username: true,
+            name: true,
+            bloodGroup: true,
+          },
+        },
+        bloodRequest: {
+          select: {
+            userId: true,
+          },
+        },
+        _count: {
+          select: {
+            likes: true,
+          },
+        },
+        likes: {
+          where: {
+            userId: authResult.userId,
+          },
+          select: {
+            id: true,
+          },
+        },
+      },
+    });
+
+    revalidateForRequest(updated.bloodRequestId);
+
+    return success({
+      id: updated.id,
+      text: updated.text,
+      createdAt: updated.createdAt.toISOString(),
+      likeCount: updated._count.likes,
+      likedByViewer: updated.likes.length > 0,
+      author: {
+        id: updated.user.id,
+        username: updated.user.username,
+        name: updated.user.name,
+        bloodGroup: updated.user.bloodGroup,
+      },
+      requestOwnerId: updated.bloodRequest.userId,
+    });
+  } catch (error) {
+    console.error("updateComment:error", error);
+    return failure("Failed to update comment.");
+  }
+}
+
+export async function deleteComment(commentId: number): Promise<ActionState<{ requestId: number }>> {
+  const authResult = await ensureAuthenticatedUser();
+  if (!authResult.userId) {
+    return failure("You need to be signed in to delete a comment.");
+  }
+
+  if (!Number.isInteger(commentId)) {
+    return failure("Invalid comment identifier.");
+  }
+
+  const comment = await prisma.comment.findUnique({
+    where: { id: commentId },
+    select: {
+      id: true,
+      userId: true,
+      bloodRequestId: true,
+      bloodRequest: {
+        select: {
+          userId: true,
+        },
+      },
+    },
+  });
+
+  if (!comment) {
+    return failure("Comment not found.");
+  }
+
+  // Only comment author or request owner can delete
+  const isCommentAuthor = comment.userId === authResult.userId;
+  const isRequestOwner = comment.bloodRequest.userId === authResult.userId;
+
+  if (!isCommentAuthor && !isRequestOwner) {
+    return failure("You don't have permission to delete this comment.");
+  }
+
+  try {
+    await prisma.comment.delete({
+      where: { id: commentId },
+    });
+
+    revalidateForRequest(comment.bloodRequestId);
+
+    return success({ requestId: comment.bloodRequestId });
+  } catch (error) {
+    console.error("deleteComment:error", error);
+    return failure("Failed to delete comment.");
   }
 }

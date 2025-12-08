@@ -272,6 +272,7 @@ export default async function RequestDetailPage({ params }: RequestDetailPagePro
       name: comment.user.name,
       bloodGroup: comment.user.bloodGroup,
     },
+    requestOwnerId: bloodRequest.user.id,
   }));
 
   const attachmentImages = bloodRequest.images
@@ -429,7 +430,7 @@ export default async function RequestDetailPage({ params }: RequestDetailPagePro
             <CardTitle className="text-lg font-semibold text-primary">Comments</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 text-secondary">
-            <CommentThread requestId={bloodRequest.id} comments={comments} />
+            <CommentThread requestId={bloodRequest.id} comments={comments} currentUserId={userId} />
           </CardContent>
         </Card>
       </section>
